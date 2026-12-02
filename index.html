@@ -669,6 +669,20 @@ async function saveNewPw(){
   await loadAll();
 }
 
+function showNoClassicsAccess(){
+  document.querySelector('header').style.display='none';
+  document.getElementById('app').style.display='none';
+  const g=document.getElementById('gate');
+  g.style.display='block';
+  g.innerHTML=`<div class="logincard">
+    <div class="kicker" style="text-align:center">Chance Classics</div>
+    <h2 class="display" style="margin:6px 0 14px;text-align:center">Not set up yet</h2>
+    <div class="card"><div style="padding:24px">
+      <p class="meta" style="margin:0 0 14px">This login isn't on the Chance Classics crew list. Ask Tim to add you, then sign in again.</p>
+      <button class="act" style="width:100%" onclick="doLogout()">Sign out</button>
+    </div></div></div>`;
+}
+
 async function doLogout(){
   await SB.auth.signOut();
   // onAuthStateChange will reload
@@ -718,6 +732,10 @@ async function loadAll(){
       issues:checkinReady?(iss.data||[]):[],
       checkinPhotos:(ph&&!ph.error&&ph.data)?ph.data:[],
       checkinReady};
+    // Only Classics crew (an active staff row with this email) and the owner
+    // get the garage. Other logins in the shared project, such as Speed Shop
+    // customers, read no Classics rows after the rental RLS lockdown.
+    if(!isAdmin() && !myStaffId()){ showNoClassicsAccess(); return; }
     if(isAdmin()) await autoMatchQuotes();
     let movedOffers=0;
     if(!releasingOffers){
