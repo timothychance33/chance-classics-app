@@ -24,6 +24,7 @@ import {
 } from "./shared.ts";
 import { handleQuoteAlternatives, handleQuoteDeclined } from "./quotes.ts";
 import { allowNotify, roleTokens, secretMatches } from "./access.mjs";
+import { driverPayUsd, offerPayToSend } from "./pay.mjs";
 import {
   ownerBookingChangedHtml,
   ownerBookingChangedSubject,
@@ -43,48 +44,50 @@ function bearerToken(req: Request): string {
   return match ? match[1] : "";
 }
 
-async function authorize(req: Request, body: any): Promise<boolean> {
+// Returns who is calling ("secret" for a server job, "admin", or "driver"), or
+// null when the call is refused.
+async function authorize(req: Request, body: any): Promise<"secret" | "admin" | "driver" | null> {
   const type = typeof body?.type === "string" ? body.type : "";
-  if (secretMatches(NOTIFY_SECRET, req.headers.get("x-notify-secret") || "")) return true;
+  if (secretMatches(NOTIFY_SECRET, req.headers.get("x-notify-secret") || "")) return "secret";
   // The site server already holds this key for rental writes. It is the
   // fallback when NOTIFY_SECRET is not set on Vercel.
   const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
   const token = bearerToken(req);
-  if (secretMatches(serviceKey, token)) return true;
+  if (secretMatches(serviceKey, token)) return "secret";
 
   const supabaseUrl = Deno.env.get("SUPABASE_URL") ?? "";
-  if (!token || !supabaseUrl || !serviceKey) return false;
+  if (!token || !supabaseUrl || !serviceKey) return null;
 
   const sb = createClient(supabaseUrl, serviceKey, {
     auth: { persistSession: false, autoRefreshToken: false },
     db: { schema: "rental" },
   });
   const { data, error } = await sb.auth.getUser(token);
-  if (error || !data?.user) return false;
+  if (error || !data?.user) return null;
 
   const { data: profile, error: profileError } = await sb
     .from("profiles")
     .select("role")
     .eq("id", data.user.id)
     .maybeSingle();
-  if (profileError || !profile) return false;
+  if (profileError || !profile) return null;
 
   const gate = allowNotify({ secretOk: false, roles: roleTokens(profile.role), type });
-  if (!gate.ok) return false;
+  if (!gate.ok) return null;
 
   if (gate.via === "driver" && type === "offer") {
     const email = String(body.driver_email ?? "").trim().toLowerCase();
-    if (!email) return false;
+    if (!email) return null;
     const { data: staff, error: staffError } = await sb.from("staff").select("email,role,active");
-    if (staffError || !staff) return false;
+    if (staffError || !staff) return null;
     const onRoster = staff.some((row: { email?: string | null; role?: string | null; active?: boolean | null }) =>
       String(row.email ?? "").trim().toLowerCase() === email &&
       roleTokens(row.role).includes("driver") &&
       row.active !== false
     );
-    if (!onRoster) return false;
+    if (!onRoster) return null;
   }
-  return true;
+  return gate.via === "driver" ? "driver" : "admin";
 }
 
 // Offer and re-offer emails. When the payload includes the booking id, refuse
@@ -208,6 +211,31 @@ async function emailOwnerCarCheckin(req: Request, bookingId: unknown) {
   }
 }
 
+// What an offered driver would earn, from the saved booking and the roster.
+// Null when the booking or the driver's rate can't be read.
+async function serverOfferPay(bookingId: unknown, driverEmail: unknown): Promise<number | null> {
+  const id = String(bookingId ?? "").trim();
+  const email = String(driverEmail ?? "").trim().toLowerCase();
+  if (!id || !email) return null;
+  const supabaseUrl = Deno.env.get("SUPABASE_URL") ?? "";
+  const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
+  if (!supabaseUrl || !serviceKey) return null;
+  const sb = createClient(supabaseUrl, serviceKey, {
+    auth: { persistSession: false, autoRefreshToken: false },
+    db: { schema: "rental" },
+  });
+  const { data: booking, error: bookingError } = await sb.from("bookings").select("pay_tier").eq("id", id).maybeSingle();
+  if (bookingError || !booking) return null;
+  const { data: staff, error: staffError } = await sb.from("staff").select("email,role,active,pay_rate");
+  if (staffError || !staff) return null;
+  const driver = staff.find((row: { email?: string | null; role?: string | null; active?: boolean | null }) =>
+    String(row.email ?? "").trim().toLowerCase() === email &&
+    roleTokens(row.role).includes("driver") &&
+    row.active !== false
+  );
+  return driverPayUsd(booking.pay_tier, (driver as { pay_rate?: unknown } | undefined)?.pay_rate);
+}
+
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
   try {
@@ -216,7 +244,8 @@ Deno.serve(async (req) => {
     }
 
     const body = await req.json().catch(() => ({}));
-    if (!(await authorize(req, body))) {
+    const via = await authorize(req, body);
+    if (!via) {
       return new Response(JSON.stringify({ error: "unauthorized" }), {
         status: 401, headers: { ...cors, "Content-Type": "application/json" },
       });
@@ -224,7 +253,12 @@ Deno.serve(async (req) => {
 
     const type = body.type;
     const b = body.booking ?? {};
-    const pay = body.pay;
+    // A driver's browser no longer knows other drivers' rates, and a driver
+    // session must not choose the pay line. For an offer the server works it
+    // out from the saved tier and the recipient's rate.
+    const pay = type === "offer"
+      ? offerPayToSend({ via, serverPay: await serverOfferPay(body.booking?.id, body.driver_email), bodyPay: body.pay })
+      : body.pay;
     const driverName = body.driver_name ?? "Driver";
     const driverEmail = body.driver_email;
 
