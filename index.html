@@ -715,8 +715,8 @@ function setupRoleUI(){
 async function loadAll(){
   try{
     const [c,s,b,p,t,q,ci,iss,ph]=await Promise.all([
-      SB.from('cars').select('*').order('name'),
-      SB.from('staff').select('*').order('name'),
+      loadSessionRows('cars_for_session','cars','name'),
+      loadSessionRows('staff_for_session','staff','name'),
       loadBookingRows(),
       SB.from('booking_prep_tasks').select('*').order('sort_order'),
       SB.from('car_prep_templates').select('*').order('sort_order'),
@@ -1045,7 +1045,7 @@ async function loadBookingRows(){
   // table SELECT still returns notes and total_usd until the grant fix
   // is applied, and after that select * is denied.
   const safe=await SB.from('bookings_for_session').select('*').order('event_date');
-  if(!safe.error && Array.isArray(safe.data)) return safe.data;
+  if(!safe.error && Array.isArray(safe.data)) return attachMyPay(safe.data);
   if(!isOwnerView()){
     const message=safe.error&&safe.error.message?safe.error.message:'The schedule is not available yet.';
     throw new Error(message);
@@ -1053,6 +1053,43 @@ async function loadBookingRows(){
   const raw=await SB.from('bookings').select('*').order('event_date');
   if(raw.error) throw (safe.error||raw.error);
   return raw.data||[];
+}
+// Pay for a crew member's own jobs and open offers. The server works it out
+// (rental.my_booking_pay: the booking's tier times THIS login's rate) and
+// returns only the dollar amount. The browser never sees anyone's $/tier, so
+// there is nothing to multiply here. The owner has no rows: the owner's views
+// use staff_for_session, which keeps pay_rate for the admin.
+async function attachMyPay(rows){
+  if(isOwnerView()) return rows;
+  const out=rows.map(r=>({...r, pay_usd:null}));
+  try{
+    const res=await SB.from('my_booking_pay').select('booking_id,pay_usd');
+    if(res.error||!Array.isArray(res.data)){
+      console.warn('my_booking_pay unavailable', res.error&&res.error.message);
+      return out;
+    }
+    const pay=new Map(res.data.map(r=>[r.booking_id,r.pay_usd]));
+    for(const r of out){
+      const v=pay.get(r.id);
+      r.pay_usd=(v==null||v==='')?null:Number(v);
+    }
+  }catch(e){ console.warn('my_booking_pay failed', e); }
+  return out;
+}
+// cars and staff are read through *_for_session views. The view hands the
+// owner the real cars.base_rate and staff.pay_rate and everyone else null for
+// them. If the view is not there yet (migration not applied), fall back to
+// the table. After 20261202050100 the table no longer returns those two
+// columns to a login, so the fallback is for the rollout window only.
+function missingRelation(err){
+  const text=String(err&&(err.code||'')+' '+(err&&err.message||'')).toLowerCase();
+  return /pgrst205|42p01|schema cache|does not exist|could not find the table/.test(text);
+}
+async function loadSessionRows(view,table,orderCol){
+  const res=await SB.from(view).select('*').order(orderCol);
+  if(!res.error && Array.isArray(res.data)) return res;
+  if(!missingRelation(res.error)) return res;
+  return SB.from(table).select('*').order(orderCol);
 }
 function normTime(t){
   if(t==null||t==='') return '';
@@ -1307,11 +1344,12 @@ function isPendingAbove(b){
   if((b.passed_by||[]).includes(me.id))return false;
   return me.priority>b.offer_rank;
 }
-// My pay for a booking = tier × my rate
+// My pay for a booking. The server sends it as pay_usd (tier × my rate) for
+// my own jobs and the offers meant for me. Nobody else's rate is in the page.
 function myPay(b){
-  const me=myStaff();
-  if(!me||!b.pay_tier||me.pay_rate==null)return null;
-  return b.pay_tier*me.pay_rate;
+  if(!b||b.pay_usd==null||b.pay_usd==='')return null;
+  const n=Number(b.pay_usd);
+  return Number.isFinite(n)?n:null;
 }
 // What a booking's assigned driver is owed (any driver, not just "me")
 function driverPayFor(b){
