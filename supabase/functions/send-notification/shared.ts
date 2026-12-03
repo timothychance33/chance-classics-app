@@ -26,7 +26,14 @@ export function esc(s: unknown) {
   }[c] as string));
 }
 
-export async function sendEmail(to: string, subject: string, html: string, text?: string) {
+export async function sendEmail(
+  to: string,
+  subject: string,
+  html: string,
+  text?: string,
+  options?: { cc?: string[] },
+) {
+  const cc = (options?.cc ?? []).filter(Boolean);
   const plain = String(text || "").trim() || htmlToPlainText(html) || subject;
   const r = await fetch("https://api.resend.com/emails", {
     method: "POST",
@@ -37,6 +44,7 @@ export async function sendEmail(to: string, subject: string, html: string, text?
     body: JSON.stringify({
       from: `Chance Classics <${FROM_EMAIL}>`,
       to,
+      ...(cc.length ? { cc } : {}),
       reply_to: REPLY_TO,
       subject,
       html,

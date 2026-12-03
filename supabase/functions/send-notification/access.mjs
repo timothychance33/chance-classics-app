@@ -6,6 +6,12 @@
 // client body and emails the owner from the saved check-in row.
 export const DRIVER_NOTIFY_TYPES = ["claimed", "passed", "offer", "car_checkin"];
 
+// booking_receipt emails a customer the booking confirmation and Stripe
+// receipt links, with payment amounts in it. Owner (admin) or a server job
+// only. It is never in DRIVER_NOTIFY_TYPES, and allowNotify checks it first so
+// a later edit to the driver list cannot open it to a crew login.
+export const OWNER_ONLY_NOTIFY_TYPES = ["booking_receipt"];
+
 export function roleTokens(role) {
   return String(role ?? "")
     .split(",")
@@ -30,6 +36,7 @@ export function allowNotify({ secretOk, roles, type }) {
   if (secretOk) return { ok: true, via: "secret" };
   const list = Array.isArray(roles) ? roles.map((r) => String(r).trim().toLowerCase()) : roleTokens(roles);
   if (list.includes("admin")) return { ok: true, via: "admin" };
+  if (OWNER_ONLY_NOTIFY_TYPES.includes(type)) return { ok: false, via: "denied" };
   if (list.includes("driver") && DRIVER_NOTIFY_TYPES.includes(type)) return { ok: true, via: "driver" };
   return { ok: false, via: "denied" };
 }

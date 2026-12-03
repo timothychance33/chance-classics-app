@@ -5,6 +5,7 @@
 //
 // Auth (verify_jwt stays OFF at the gateway):
 //   - Signed-in garage admin: Authorization: Bearer <session access token>
+//   - booking_receipt (owner "Resend confirmation & receipt"): admin or server job only
 //   - Signed-in driver: same header, only types claimed, passed, and offer
 //     (offer must go to an active driver on the roster)
 //   - Server jobs: header x-notify-secret: <NOTIFY_SECRET>
@@ -35,8 +36,17 @@ import {
 } from "../_shared/owner-booking-email.mjs";
 import { ownerQuoteRequestHtml, ownerQuoteRequestSubject } from "../_shared/owner-quote-email.mjs";
 import { balancePayHtml, balancePaySubject, balancePayText } from "../_shared/balance-pay-email.mjs";
+import {
+  cleanReceipts,
+  parseCcList,
+  parseRecipient,
+  receiptHtml,
+  receiptSubject,
+  receiptText,
+} from "../_shared/booking-receipt-email.mjs";
 import { DRIVER_BUSY_MESSAGE, driverBusyWith } from "../_shared/driver-availability.mjs";
 import { checkinOwnerMail } from "../_shared/car-checkin.mjs";
+import { carLabelFor } from "../_shared/car-label.mjs";
 
 function bearerToken(req: Request): string {
   const header = req.headers.get("Authorization") || "";
@@ -486,6 +496,31 @@ Deno.serve(async (req) => {
       };
       const subject = balancePaySubject(body.event_date);
       result = await sendEmail(to, subject, balancePayHtml(payMail), balancePayText(payMail));
+    } else if (type === "booking_receipt") {
+      // Owner or server job only (allowNotify refuses a driver). Customer
+      // payment amounts and Stripe receipt links go out in this one.
+      if (via === "driver") {
+        return new Response(JSON.stringify({ error: "unauthorized" }), {
+          status: 403, headers: { ...cors, "Content-Type": "application/json" },
+        });
+      }
+      const recipient = parseRecipient(body.to);
+      if (!recipient.ok) throw new Error(recipient.error);
+      const cc = parseCcList(body.cc, recipient.email);
+      if (!cc.ok) throw new Error(cc.error);
+      const receipts = cleanReceipts(body.receipts);
+      if (!receipts.length) throw new Error("booking_receipt requires at least one Stripe receipt link");
+      if (!b.id) throw new Error("booking_receipt requires booking id");
+      const mail = {
+        booking: { ...b, car_name: carLabelFor(b.car) || b.car_name },
+        greeting_name: body.greeting_name,
+        total_usd: body.total_usd,
+        paid_usd: body.paid_usd,
+        balance_usd: body.balance_usd,
+        tax_exempt: body.tax_exempt === true,
+        receipts,
+      };
+      result = await sendEmail(recipient.email, receiptSubject(b), receiptHtml(mail), receiptText(mail), { cc: cc.emails });
     } else if (type === "booking_created") {
       if (!b.id) throw new Error("booking_created requires booking id");
       const subject = ownerBookingCreatedSubject(b);

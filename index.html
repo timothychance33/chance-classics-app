@@ -529,6 +529,9 @@ const CHARGE_API_URL = '/api/bookings/charge/';
 // Same proxy and trailing slash as the charge route. Saving a customer amount
 // writes the tax-inclusive total and voids a pay link for the old balance.
 const CUSTOMER_AMOUNT_API_URL = '/api/bookings/customer-amount/';
+// Same proxy and trailing slash. Emails the customer (or a planner) the booking
+// confirmation plus the Stripe receipt links. Owner only; the server checks too.
+const RESEND_RECEIPT_API_URL = '/api/bookings/resend-receipt/';
 
 // Resolve the key: inline value wins; otherwise use a saved on-device value.
 function resolveKey(){
@@ -4705,6 +4708,70 @@ async function sendBalancePayLink(bid){
     chargeBusy.delete(bid);
   }
 }
+function resendReceiptHtml(b){
+  if(!isOwnerView()||!b) return '';
+  const sid=bookingIdKey(b.id);
+  const email=String(b.customer_email||'').trim();
+  return `<div class="wfbox">
+    <div class="wfhd">Resend confirmation &amp; receipt</div>
+    <div class="meta" style="margin-bottom:8px">Emails the booking confirmation (date, times, car, pickup and drop-off, total, amount paid, balance due) and the Stripe receipt link for each payment. Goes to the customer by default. Change the address to send it to a planner. You confirm before it sends.</div>
+    <div class="row two">
+      <div><label>Send to</label><input id="rrTo-${sid}" type="email" inputmode="email" autocomplete="off" value="${esc(email)}" placeholder="customer@email.com"></div>
+      <div><label>CC (optional)</label><input id="rrCc-${sid}" inputmode="email" autocomplete="off" placeholder="planner@email.com"></div>
+    </div>
+    <div style="margin-top:10px">
+      <button class="act tinybtn" type="button" id="rrBtn-${sid}" onclick="resendReceipt('${esc(String(b.id))}')">Resend confirmation &amp; receipt</button>
+    </div>
+    <div id="rrMsg-${sid}" class="meta" style="margin-top:8px"></div>
+  </div>`;
+}
+const receiptBusy=new Set();
+async function postResendReceipt(body){
+  const headers=await sessionBearerHeaders();
+  const r=await fetch(RESEND_RECEIPT_API_URL,{method:'POST',headers,body:JSON.stringify(body)});
+  const {data, detail}=await readChargeBody(r, true);
+  return {ok:r.ok&&data.ok===true, data, message:data.error?String(data.error):detail};
+}
+async function resendReceipt(bid){
+  if(!isOwnerView()){ toast('Owner only'); return; }
+  if(receiptBusy.has(bid)) return;
+  const b=findBooking(bid);
+  if(!b){ toast('Booking not found'); return; }
+  const sid=bookingIdKey(bid);
+  const msg=document.getElementById('rrMsg-'+sid);
+  const btn=document.getElementById('rrBtn-'+sid);
+  const to=String((document.getElementById('rrTo-'+sid)||{}).value||'').trim();
+  const cc=String((document.getElementById('rrCc-'+sid)||{}).value||'').trim();
+  if(msg) msg.textContent='';
+  if(!to){ if(msg) msg.textContent='Enter an email address to send to.'; return; }
+  receiptBusy.add(bid);
+  if(btn) btn.disabled=true;
+  if(msg) msg.textContent='Looking up the Stripe receipts…';
+  try{
+    const base={bookingId:b.id, to, cc};
+    const look=await postResendReceipt({...base, preview:true});
+    if(!look.ok){ if(msg) msg.textContent='Not sent. '+look.message; return; }
+    const d=look.data;
+    const list=(d.receipts||[]).map(x=>x.label+(x.amountUsd!=null?' '+moneyFmt(x.amountUsd):'')).join(', ');
+    const sum=(d.receipts||[]).reduce((t,x)=>t+(Number(x.amountUsd)||0),0);
+    let question='Send the booking confirmation and '+(d.receipts||[]).length+' Stripe receipt'+((d.receipts||[]).length===1?'':'s')+' ('+list+') to '+d.to+((d.cc||[]).length?', cc '+d.cc.join(', '):'')+'?';
+    if(d.receiptsMatchPaid===false) question+='\n\nHeads up: these receipts total '+moneyFmt(sum)+' but the booking shows '+moneyFmt(d.paidUsd)+' paid.';
+    if((d.problems||[]).length) question+='\n\nNot included: '+d.problems.map(x=>x.label+' ('+x.error+')').join('; ')+'.';
+    if(!confirm(question)){ if(msg) msg.textContent='Not sent.'; return; }
+    if(msg) msg.textContent='Sending…';
+    const sent=await postResendReceipt(base);
+    if(!sent.ok){ if(msg) msg.textContent='Not sent. '+sent.message; return; }
+    const s=sent.data;
+    const ccText=(s.cc||[]).length?' (cc '+s.cc.join(', ')+')':'';
+    if(msg) msg.textContent='Sent to '+s.to+ccText+'.'+(s.logWarning?' The send could not be logged: '+s.logWarning:'');
+    toast('Confirmation and receipt sent');
+  }catch(e){
+    if(msg) msg.textContent='Not sent. '+networkErrorDetail(e, true);
+  }finally{
+    receiptBusy.delete(bid);
+    if(btn) btn.disabled=false;
+  }
+}
 function dayBeforeEmailLine(b){
   const text=dayBeforeSentNote(b&&b.day_before_email_sent_at);
   return text?`<div class="meta">${esc(text)}</div>`:'';
@@ -4936,6 +5003,7 @@ function bookingDetail(bid){
     ${bookingShowsTaxExempt(b)?row('Tax', 'Tax exempt'+(b.tax_exempt_note?' — '+b.tax_exempt_note:'')):''}
     ${isOwnerView()?row('Overnight driver hotel', overnightHotelDetail(b)):''}
     ${isOwnerView()?chargeSavedCardHtml(b):''}
+    ${isOwnerView()?resendReceiptHtml(b):''}
     ${row('Customer', b.customer_name)}
     ${row('Event', b.event_type)}
     ${row('Date', b.event_date)}
