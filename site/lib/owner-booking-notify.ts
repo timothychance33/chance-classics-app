@@ -348,3 +348,32 @@ export async function quoteLinkedBookingId(db: Db, quoteId: string) {
   if (loaded.error || !loaded.data?.booking_id) return "";
   return String(loaded.data.booking_id);
 }
+
+/** Owner's "Resend confirmation & receipt". The edge function checks the owner/server caller again, and only sends Stripe receipt links. */
+export async function emailCustomerBookingReceipt(input: {
+  to: string;
+  cc?: string[];
+  booking: Record<string, unknown>;
+  greetingName?: string;
+  totalUsd: number | null;
+  paidUsd: number | null;
+  balanceUsd: number | null;
+  taxExempt?: boolean;
+  receipts: { label: string; amount_usd: number | null; url: string }[];
+}) {
+  const to = String(input.to || "").trim();
+  if (!to) return { ok: false as const, error: "Enter an email address to send to." };
+  if (!input.receipts.length) return { ok: false as const, error: "No Stripe receipt link was found for this booking." };
+  return postOwnerNotice({
+    type: "booking_receipt",
+    to,
+    cc: input.cc || [],
+    booking: input.booking,
+    greeting_name: input.greetingName || "",
+    total_usd: input.totalUsd,
+    paid_usd: input.paidUsd,
+    balance_usd: input.balanceUsd,
+    tax_exempt: input.taxExempt === true,
+    receipts: input.receipts,
+  });
+}
