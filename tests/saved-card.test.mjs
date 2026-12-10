@@ -292,6 +292,15 @@ assert.match(garage, /Send a pay link for \$/);
 assert.match(garage, /function copyPayLink/);
 assert.match(garage, />Copy</);
 assert.match(garage, /Charge saved card stays off/);
+assert.match(garage, /does not charge the saved card/);
+assert.match(garage, /does not charge that card/);
+assert.match(garage, /This does not email a pay link/);
+assert.match(garage, /id="payLinkBtn-/);
+const chargePanelAt = garage.indexOf('function chargeSavedCardHtml');
+const chargePanel = garage.slice(chargePanelAt, garage.indexOf('const payLinks'));
+assert.match(chargePanel, /onclick="chargeSavedCard/);
+assert.match(chargePanel, /onclick="sendBalancePayLink/);
+assert.doesNotMatch(chargePanel, /saved\?'':`<button/);
 const sendAt = garage.indexOf('async function sendBalancePayLink');
 const sendFn = garage.slice(sendAt, garage.indexOf('function bookingDetail'));
 assert.match(sendFn, /sessionBearerHeaders\(\)/);
@@ -358,6 +367,32 @@ assert.equal(payLinkSentNote({
   status: 'succeeded',
 }), 'Pay link sent Oct 13, 10:51 AM to blh8426@gmail.com ($296.25) · Paid');
 assert.equal(payLinkSentNote({ sentAt: '' }), '');
+assert.equal(payLinkSentNote({
+  email: 'ada@example.com',
+  sentAt: '2026-10-13T15:51:00.000Z',
+  amount: 680,
+  status: 'failed',
+  error: 'expired: Stripe checkout session expired before payment.',
+}), 'Pay link sent Oct 13, 10:51 AM to ada@example.com ($680.00) · Expired');
+assert.equal(payLinkSentNote({
+  sentAt: '2026-10-13T15:51:00.000Z',
+  status: 'failed',
+  error: 'expired: Stripe checkout was no longer open; a new pay link was made.',
+}), 'Pay link sent Oct 13, 10:51 AM · Expired');
+assert.equal(payLinkSentNote({
+  sentAt: '2026-10-13T15:51:00.000Z',
+  status: 'failed',
+  error: 'Your card was declined.',
+}), 'Pay link sent Oct 13, 10:51 AM · Failed');
+assert.equal(payLinkSentNote({
+  sentAt: '2026-10-13T15:51:00.000Z',
+  status: 'failed',
+  error: 'Card expired: ask for a new card.',
+}), 'Pay link sent Oct 13, 10:51 AM · Failed');
+assert.equal(payLinkSentNote({
+  sentAt: '2026-10-13T15:51:00.000Z',
+  status: 'failed',
+}), 'Pay link sent Oct 13, 10:51 AM · Failed');
 assert.equal(isNewPayLinkRow({ known: true, id: '' }, { id: 'new', created_at: '2026-10-13T15:51:00.000Z' }, Date.parse('2026-10-13T15:51:00.000Z')), true);
 assert.equal(isNewPayLinkRow({ known: true, id: 'same' }, { id: 'same', created_at: '2026-10-13T15:51:00.000Z' }, Date.parse('2026-10-13T15:52:00.000Z')), false);
 assert.equal(isNewPayLinkRow({ known: false, id: '' }, { id: 'old', created_at: '2026-10-13T15:00:00.000Z' }, Date.parse('2026-10-13T15:51:00.000Z')), false);
@@ -368,6 +403,8 @@ assert.match(garage, /id="payLinkNote-/);
 assert.match(garage, /balance_reminder_sent_at/);
 assert.match(garage, /from\('booking_charges'\)/);
 assert.match(garage, /\.not\('pay_url','is',null\)/);
+assert.match(garage, /error_message/);
+assert.match(garage, /error:row\.error_message/);
 assert.match(garage, /loadPayLinkNote\(b\.id\)/);
 assert.match(sendFn, /fetchLatestPayLink/);
 assert.match(sendFn, /isNewPayLinkRow/);

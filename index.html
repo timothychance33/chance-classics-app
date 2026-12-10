@@ -4475,18 +4475,22 @@ function chargeSavedCardHtml(b){
   const saved=!!(b.stripe_customer_id && b.stripe_payment_method_id);
   const email=String(b.customer_email||'').trim();
   const note=saved
-    ? 'The balance reminder emails a pay link once the Monday before the event has arrived, including a late booking on the next hourly run. Charge the saved card here for the balance instead, or for an overage or damage.'
+    ? (email
+      ? 'Charge saved card charges the card on file now. Send pay link emails '+email+' a checkout page and does not charge that card. The balance reminder also emails a pay link once the Monday before the event has arrived, including a late booking on the next hourly run.'
+      : 'Charge saved card charges the card on file now. Send pay link stays off until this booking has a customer email.')
     : (email
       ? 'No card was saved on this booking, so Charge saved card stays off. Amount and reason stay on. Send pay link emails '+email+' a secure checkout page.'
       : 'No card was saved on this booking, so Charge saved card stays off. Send pay link stays off until this booking has a customer email.');
   const chargeTitle=saved
-    ? 'Charge the card saved at checkout'
+    ? 'Charges the card saved at checkout. This does not email a pay link.'
     : 'No card was saved on this booking, so Charge saved card stays off. Use Send pay link.';
   const payTitle=email
-    ? 'Email a pay link to this customer'
+    ? (saved
+      ? 'Emails a pay link to '+email+'. This does not charge the saved card.'
+      : 'Email a pay link to this customer')
     : 'Add a customer email on the booking before sending a pay link.';
   return `<div class="wfbox">
-    <div class="wfhd">${saved?'Charge saved card':'Send pay link'}</div>
+    <div class="wfhd">${saved?'Charge saved card or send a pay link':'Send pay link'}</div>
     <div class="meta" style="margin-bottom:8px">${esc(note)}</div>
     <div class="row two">
       <div><label>Amount</label><input id="chargeAmt-${sid}" inputmode="decimal" placeholder="0.00" value="${esc(prefill)}"></div>
@@ -4500,7 +4504,7 @@ function chargeSavedCardHtml(b){
     </div>
     <div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap">
       <button class="${saved?'act':'ghost'} tinybtn" type="button" ${saved?'':'disabled'} title="${esc(chargeTitle)}" onclick="chargeSavedCard('${esc(String(b.id))}')">Charge saved card</button>
-      ${saved?'':`<button class="act tinybtn" type="button" ${email?'':'disabled'} title="${esc(payTitle)}" onclick="sendBalancePayLink('${esc(String(b.id))}')">Send pay link</button>`}
+      <button class="${saved?'ghost':'act'} tinybtn" type="button" id="payLinkBtn-${sid}" ${email?'':'disabled'} title="${esc(payTitle)}" onclick="sendBalancePayLink('${esc(String(b.id))}')">Send pay link</button>
     </div>
     <div id="payLinkNote-${sid}" class="meta" style="margin-top:8px">${esc(payLinkNoteText(b))}</div>
     <div id="chargeMsg-${sid}" class="meta" style="margin-top:8px"></div>
@@ -4516,7 +4520,8 @@ function payLinkNoteText(b, charge){
       email:b.customer_email,
       sentAt:reminderLater?b.balance_reminder_sent_at:row.created_at,
       amount:row.amount_usd,
-      status:row.status
+      status:row.status,
+      error:row.error_message
     });
   }
   if(b.balance_reminder_sent_at){
@@ -4534,7 +4539,7 @@ function payLinkNoteText(b, charge){
 async function fetchLatestPayLink(bid){
   if(!SB||!bid) return {error:'no client'};
   const {data,error}=await SB.from('booking_charges')
-    .select('id,created_at,amount_usd,status,pay_url')
+    .select('id,created_at,amount_usd,status,pay_url,error_message')
     .eq('booking_id',bid)
     .not('pay_url','is',null)
     .order('created_at',{ascending:false})
@@ -4657,6 +4662,8 @@ async function sendBalancePayLink(bid){
   if(amount==null || amount<=0){ if(msg) msg.textContent='Enter an amount.'; return; }
   if(!confirm('Send a pay link for $'+amount.toFixed(2)+' to '+email+'?')) return;
   chargeBusy.add(bid);
+  const payBtn=document.getElementById('payLinkBtn-'+sid);
+  if(payBtn) payBtn.disabled=true;
   if(msg) msg.textContent='Sending pay link…';
   let hadToken=false;
   let priorId='';
@@ -4706,6 +4713,7 @@ async function sendBalancePayLink(bid){
     if(msg) msg.textContent=networkErrorDetail(e, hadToken);
   }finally{
     chargeBusy.delete(bid);
+    if(payBtn) payBtn.disabled=false;
   }
 }
 function resendReceiptHtml(b){
@@ -5281,6 +5289,10 @@ function bootOwnerPreview(){
         car_id:'c1',driver_id:null,status:'new',payment_status:'unpaid',pay_tier:null,needs_trailer:false},
       {id:'b-morning-slot',customer_name:'Morning Wedding',customer_email:'morning@example.com',event_type:'wedding',event_date:soon,start_time:'08:30',end_time:'10:30',
         car_id:'c2',driver_id:'d2',status:'confirmed',payment_status:'deposit',pay_tier:2,needs_trailer:false},
+      {id:'b-saved-card',customer_name:'Saved Card Balance',customer_email:'ada@example.com',event_type:'wedding',event_date:soon,start_time:'15:00',end_time:'19:00',
+        car_id:'c1',driver_id:'d1',status:'confirmed',payment_status:'deposit',pay_tier:2,needs_trailer:false,
+        total_usd:880,amount_paid_usd:200,stripe_customer_id:'cus_preview',stripe_payment_method_id:'pm_preview',
+        notes:'Price: $880.00 ($680.00 due)'},
     ],
     prep:[],templates:[],
     quotes:[
@@ -5296,6 +5308,14 @@ function bootOwnerPreview(){
       {id:'q-buffer',customer_name:'Buffer Guest',customer_email:'buffer@example.com',event_date:soon,event_time:'11:00 AM',hours:2,car_id:'c2',status:'new'},
       {id:'q-declined',customer_name:'Passed Guest',customer_email:'passed@example.com',event_date:past,event_time:'2:00 PM',hours:2,car_id:'c2',status:'declined',decline_reason:'no availability',declined_at:new Date().toISOString()},
     ]
+  };
+  payLinks['b-saved-card']={
+    id:'ch-preview-expired',
+    created_at:'2026-10-13T15:51:00.000Z',
+    amount_usd:680,
+    status:'failed',
+    pay_url:'https://checkout.stripe.com/c/pay/cs_preview_expired',
+    error_message:'expired: Stripe checkout session expired before payment.'
   };
   DATA.checkinReady=true;
   DATA.checkinPhotos=[];

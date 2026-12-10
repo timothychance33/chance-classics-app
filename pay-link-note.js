@@ -32,11 +32,14 @@
     var email = String((input && input.email) || '').trim();
     var amount = input && input.amount != null && input.amount !== '' ? Number(input.amount) : NaN;
     var status = String((input && input.status) || '').toLowerCase();
+    var error = String((input && input.error) || '').trim();
     var paid = status === 'succeeded' || (input && input.paid === true);
+    var expired = status === 'failed' && error.toLowerCase().indexOf('expired:') === 0;
     var note = 'Pay link sent ' + when;
     if (email) note += ' to ' + email;
     if (Number.isFinite(amount) && amount > 0) note += ' ($' + amount.toFixed(2) + ')';
     if (paid) note += ' · Paid';
+    else if (expired) note += ' · Expired';
     else if (status === 'failed') note += ' · Failed';
     else if (status === 'authentication_required') note += ' · Needs approval';
     return note;
