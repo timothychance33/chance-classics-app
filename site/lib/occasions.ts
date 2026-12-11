@@ -78,6 +78,14 @@ export const occasions: {
     blurb: "A chauffeur for the ceremony exit, the photos, and the ride to the reception.",
     pictures: [
       {
+        src: "/images/occasion-weddings-07.webp",
+        alt: "Newlyweds on the rear deck of Phyllis, a 1941 Buick Super, during a sparkler send-off at the Scottish Rite Temple in Shreveport",
+        w: 1600,
+        h: 1067,
+        file: "occasion-weddings-07.jpg",
+        credit: "Photo: Carly Butts Photography",
+      },
+      {
         src: "/images/cars-elsa_gallery_21.webp",
         alt: "Newlyweds waving from Elsa, our 1954 Packard Caribbean, during a sparkler send-off",
         w: 1067,

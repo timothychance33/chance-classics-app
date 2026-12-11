@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 import type { Img } from "@/lib/content";
 
-export type SlideshowImage = Pick<Img, "src" | "alt"> & Partial<Pick<Img, "w" | "h">>;
+export type SlideshowImage = Pick<Img, "src" | "alt"> & Partial<Pick<Img, "w" | "h" | "credit">>;
 
 const SWIPE_MIN_PX = 48;
 const AUTO_MS = 4000;
@@ -96,7 +96,8 @@ export function PhotoSlideshow({
     const image = images[safeIndex];
     if (!image) return;
     const labelText = image.alt || `Photo ${safeIndex + 1}`;
-    setAnnouncement(`Photo ${safeIndex + 1} of ${count}. ${labelText}`);
+    const credit = image.credit ? ` ${image.credit}` : "";
+    setAnnouncement(`Photo ${safeIndex + 1} of ${count}. ${labelText}${credit}`);
   }, [count, images, safeIndex]);
 
   useEffect(() => {
@@ -241,6 +242,7 @@ export function PhotoSlideshow({
           </>
         )}
       </div>
+      {shown.credit ? <p className="photo-credit">{shown.credit}</p> : null}
       {count > 1 && (
         <>
           <p className="sr-only" aria-live="polite">

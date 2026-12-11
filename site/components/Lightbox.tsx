@@ -24,6 +24,7 @@ export function LightboxGallery({ images }: { images: Img[] }) {
         {images.map((image, i) => (
           <button key={image.src + i} type="button" onClick={() => setOpen(i)} aria-label={`Open photo ${i + 1}`}>
             <img src={image.src} alt={descriptiveAlt(image.alt, `Photo ${i + 1}`)} width={image.w || 800} height={image.h || 600} loading="lazy" decoding="async" />
+            {image.credit ? <span className="photo-credit">{image.credit}</span> : null}
           </button>
         ))}
       </div>
@@ -32,7 +33,14 @@ export function LightboxGallery({ images }: { images: Img[] }) {
           <button className="close" type="button" onClick={() => setOpen(null)} aria-label="Close">
             ×
           </button>
-          <img src={images[open].src} alt={descriptiveAlt(images[open].alt, `Photo ${open + 1}`)} />
+          {images[open].credit ? (
+            <figure className="lightbox-frame">
+              <img src={images[open].src} alt={descriptiveAlt(images[open].alt, `Photo ${open + 1}`)} />
+              <figcaption className="photo-credit">{images[open].credit}</figcaption>
+            </figure>
+          ) : (
+            <img src={images[open].src} alt={descriptiveAlt(images[open].alt, `Photo ${open + 1}`)} />
+          )}
         </div>
       )}
     </>
