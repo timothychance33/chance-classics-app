@@ -86,6 +86,14 @@ export const occasions: {
         credit: "Photo: Carly Butts Photography",
       },
       {
+        src: "/images/cars-phyllis_gallery_37.webp",
+        alt: "Black-and-white portrait of newlyweds on the rear deck of Phyllis, a 1941 Buick Super, during a sparkler send-off at the Scottish Rite Temple in Shreveport",
+        w: 1067,
+        h: 1600,
+        file: "cars-phyllis_gallery_37.jpg",
+        credit: "Photo: Carly Butts Photography",
+      },
+      {
         src: "/images/cars-elsa_gallery_21.webp",
         alt: "Newlyweds waving from Elsa, our 1954 Packard Caribbean, during a sparkler send-off",
         w: 1067,
