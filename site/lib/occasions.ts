@@ -235,6 +235,14 @@ export const occasions: {
     blurb: "An open car and a driver for homecoming, festivals, and other parades.",
     pictures: [
       {
+        src: "/images/occasion-parades-06.webp",
+        alt: "Phyllis, a 1941 Buick Super, in a homecoming parade",
+        w: 1368,
+        h: 1600,
+        file: "occasion-parades-06.jpg",
+        credit: "Photo: Robin Borne Photography",
+      },
+      {
         src: "/images/occasion-parades-01.webp",
         alt: "Phyllis, our cream 1941 Buick Super convertible, decorated with roses, pearls and a crown for a parade",
         w: 1600,
