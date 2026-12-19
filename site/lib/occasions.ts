@@ -235,6 +235,14 @@ export const occasions: {
     blurb: "An open car and a driver for homecoming, festivals, and other parades.",
     pictures: [
       {
+        src: "/images/occasion-parades-07.webp",
+        alt: "Brenda, a 1961 Buick Invicta convertible, in a homecoming parade with Kyndle waving from the back seat",
+        w: 1600,
+        h: 1124,
+        file: "occasion-parades-07.jpg",
+        credit: "Photo: Patti Phillips",
+      },
+      {
         src: "/images/occasion-parades-06.webp",
         alt: "Phyllis, a 1941 Buick Super, in a homecoming parade",
         w: 1368,
